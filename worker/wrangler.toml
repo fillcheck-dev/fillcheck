@@ -1,0 +1,15 @@
+name = "fillcheck"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "../web"
+binding = "ASSETS"
+
+[vars]
+COINGECKO_API_TIER = "pro"
+MAX_AUDIT_SWAPS = "5"  # keeps an audit under the free plan subrequest limit
+
+# Secrets (never in this file):
+#   npx wrangler secret put COINGECKO_API_KEY
+#   npx wrangler secret put SOLANA_RPC_URL     (optional, e.g. a Helius/Triton URL)

@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fillcheck · Solana swap guard and execution audit</title>
+<style>
+  :root { --bg:#0b0f14; --panel:#121821; --line:#223042; --text:#e6edf3; --muted:#8b98a9; --pass:#2ecc71; --warn:#f1c40f; --block:#ff5c5c; --accent:#8dc63f; }
+  * { box-sizing:border-box } body { margin:0; font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text) }
+  header { padding:22px 28px 6px; display:flex; align-items:center; gap:14px; flex-wrap:wrap }
+  h1 { margin:0; font-size:24px; letter-spacing:.3px } h1 span { color:var(--accent) }
+  .tag { color:var(--muted); font-size:14px }
+  main { max-width:1080px; margin:0 auto; padding:10px 20px 40px }
+  .tabs { display:flex; gap:8px; margin:14px 0 }
+  .tabs button { background:var(--panel); color:var(--muted); border:1px solid var(--line); padding:9px 16px; border-radius:9px; cursor:pointer; font-weight:600 }
+  .tabs button.on { color:var(--text); border-color:var(--accent) }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:14px }
+  form { display:flex; gap:10px; flex-wrap:wrap; align-items:end }
+  label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted) }
+  input, select { background:#0d131b; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:9px 10px; font-size:14px; min-width:120px }
+  input.wide { min-width:420px } .go { background:var(--accent); color:#0b0f14; border:0; border-radius:8px; padding:10px 18px; font-weight:700; cursor:pointer }
+  .ghost { background:transparent; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:9px 14px; cursor:pointer }
+  .verdict { font-size:30px; font-weight:800; letter-spacing:1px } .PASS{color:var(--pass)} .WARN{color:var(--warn)} .BLOCK{color:var(--block)}
+  .chip { display:inline-block; min-width:54px; text-align:center; font-size:12px; font-weight:700; padding:2px 8px; border-radius:20px; border:1px solid currentColor }
+  table { width:100%; border-collapse:collapse; font-size:13.5px } th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top }
+  th { color:var(--muted); font-weight:600 } td.num { text-align:right; font-variant-numeric:tabular-nums } .muted { color:var(--muted) }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; margin:12px 0 }
+  .kpi { background:#0d131b; border:1px solid var(--line); border-radius:10px; padding:10px 12px } .kpi b { display:block; font-size:20px } .kpi span { color:var(--muted); font-size:12px }
+  .src { font-size:11.5px; color:var(--muted); font-family:ui-monospace,Menlo,monospace } .hide { display:none }
+  footer { max-width:1080px; margin:0 auto; padding:0 20px 30px; color:var(--muted); font-size:13px } footer a { color:var(--accent) }
+  .spinner { color:var(--muted) } a { color:var(--accent) }
+</style>
+</head>
+<body>
+<header>
+  <h1>Fill<span>check</span></h1>
+  <div class="tag">Is this Solana swap fair? What did my past swaps really cost? Numbers from CoinGecko API, routes from Jupiter, fills from Solana mainnet.</div>
+</header>
+<main>
+  <div class="tabs"><button id="t-check" class="on">Pre-trade guard</button><button id="t-audit">Execution audit</button><span style="flex:1"></span><label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="showapi" style="min-width:0"> Show the API</label></div>
+
+  <section id="p-check">
+    <div class="card">
+      <form id="f-check">
+        <label>Sell<input name="in" value="SOL"></label>
+        <label>Amount<input name="amount" value="10" inputmode="decimal"></label>
+        <label>Buy (symbol or mint)<input name="out" value="USDC" class="wide" style="min-width:300px"></label>
+        <label>Slippage (bps)<input name="slippageBps" value="50" style="min-width:80px"></label>
+        <button class="go">Check quote</button>
+      </form>
+      <div class="muted" style="margin-top:8px;font-size:13px">Try: <a href="#" data-ex="SOL,USDC,10">10 SOL → USDC</a> · <a href="#" data-ex="USDC,BONK,500">500 USDC → BONK</a> · <a href="#" data-ex="SOL,JUP,250">250 SOL → JUP (size check)</a></div>
+    </div>
+    <div id="r-check"></div>
+  </section>
+
+  <section id="p-audit" class="hide">
+    <div class="card">
+      <form id="f-audit">
+        <label>Solana wallet<input name="wallet" class="wide" placeholder="wallet address"></label>
+        <label>Swaps<select name="max"><option>3</option><option selected>6</option><option>10</option></select></label>
+        <button type="button" class="ghost" id="connect">Connect wallet</button>
+        <button class="go">Audit fills</button>
+      </form>
+      <div class="muted" style="margin-top:8px;font-size:13px">Connect Phantom/Solflare/Backpack to fill in your own address (read-only, nothing is signed), or paste any wallet. Each swap is priced against the CoinGecko 1-minute candle of its block time.</div>
+    </div>
+    <div id="r-audit"></div>
+  </section>
+</main>
+<footer>
+  Data powered by <a href="https://www.coingecko.com/en/api?utm_source=fillcheck&utm_medium=referral" target="_blank" rel="noopener">CoinGecko API</a> · on-chain data provided by <a href="https://www.geckoterminal.com?utm_source=fillcheck&utm_medium=referral" target="_blank" rel="noopener">GeckoTerminal</a> · routes by Jupiter · onchain fills from Solana mainnet RPC · <span id="mode"></span><br>
+  Fillcheck reads and judges; it never signs or sends a transaction. Not financial advice.
+</footer>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+const n = (x, d = 4) => x === null || x === undefined || !isFinite(x) ? 'n/a' : x === 0 ? '0' : Math.abs(x) >= 1000 ? Number(x).toLocaleString('en-US', { maximumFractionDigits: 0 }) : Math.abs(x) >= 1 ? Number(x).toLocaleString('en-US', { maximumFractionDigits: d }) : Math.abs(x) >= 0.01 ? String(Number(x.toFixed(4))) : Number(x).toPrecision(4);
+const pct = (x, d = 3) => x === null || x === undefined || !isFinite(x) ? 'n/a' : (x > 0 ? '+' : '') + Number(x).toFixed(d) + '%';
+const API = (window.FILLCHECK_API || '').replace(/\/$/, '');
+fetch(API + '/api/health').then(r => r.json()).then(h => $('#mode').textContent = 'data mode: ' + h.dataMode).catch(() => {});
+
+function tab(which) {
+  for (const t of ['check', 'audit']) { $('#t-' + t).classList.toggle('on', t === which); $('#p-' + t).classList.toggle('hide', t !== which); }
+}
+$('#t-check').onclick = () => tab('check'); $('#t-audit').onclick = () => tab('audit');
+$('#showapi').onchange = () => document.querySelectorAll('.apibox').forEach(e => e.classList.toggle('hide', !$('#showapi').checked));
+document.querySelectorAll('[data-ex]').forEach(a => a.onclick = (e) => { e.preventDefault(); const [i, o, m] = a.dataset.ex.split(','); const f = $('#f-check'); f.in.value = i; f.out.value = o; f.amount.value = m; f.requestSubmit(); });
+
+function apiBox(calls) {
+  return `<div class="card apibox ${$('#showapi').checked ? '' : 'hide'}"><b>CoinGecko API calls behind this result</b><table><tr><th>Endpoint</th><th>Status</th><th class="num">ms</th></tr>${(calls || []).map(c => `<tr><td class="src">${esc(c.endpoint)}</td><td>${c.status}</td><td class="num">${c.ms}</td></tr>`).join('')}</table></div>`;
+}
+
+$('#f-check').onsubmit = async (e) => {
+  e.preventDefault();
+  const q = new URLSearchParams(new FormData(e.target));
+  $('#r-check').innerHTML = '<div class="card spinner">Asking Jupiter for a route and CoinGecko for prices, pools and token security…</div>';
+  try {
+    const r = await (await fetch(API + '/api/check?' + q)).json();
+    if (r.error) throw new Error(r.error);
+    const m = r.metrics;
+    $('#r-check').innerHTML = `
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px">
+          <div><div class="muted">${esc(r.input.amount)} ${esc(r.pair)} · route ${esc(r.quote.route.join(' → '))}</div><div class="verdict ${r.verdict}">${r.verdict}</div></div>
+          <div class="muted" style="text-align:right">${esc(r.at)}<br>slot ${esc(r.quote.contextSlot ?? 'n/a')}</div>
+        </div>
+        <div class="grid">
+          <div class="kpi"><span>Jupiter quote</span><b>${n(r.quote.outAmount)} ${esc(r.output.symbol)}</b></div>
+          <div class="kpi"><span>Fair value (CoinGecko)</span><b>${n(m.fairOut)} ${esc(r.output.symbol)}</b></div>
+          <div class="kpi"><span>Quote vs market</span><b class="${m.quoteGapPct < -1 ? 'BLOCK' : m.quoteGapPct > 3 ? 'WARN' : 'PASS'}">${pct(m.quoteGapPct)}</b><span>${m.quoteGapUsd < 0 ? '−' : '+'}$${n(Math.abs(m.quoteGapUsd), 2)} on $${n(m.tradeUsd, 2)}</span></div>
+          <div class="kpi"><span>Worst case after slippage</span><b>${pct(m.minOutGapPct)}</b><span>min out ${n(r.quote.minOutAmount)}</span></div>
+        </div>
+        ${r.reasons.length ? `<div style="margin:6px 0 10px">${r.reasons.map(x => `<div>• ${esc(x)}</div>`).join('')}</div>` : ''}
+        <table><tr><th>Rule</th><th></th><th class="num">Value</th><th>Threshold</th><th>Where the number comes from</th></tr>
+        ${r.rules.map(x => `<tr><td>${esc(x.label)}${x.note ? `<div class="muted" style="font-size:12px">${esc(x.note)}</div>` : ''}</td><td><span class="chip ${x.level}">${x.level}</span></td><td class="num">${typeof x.value === 'number' ? n(x.value) : esc(x.value ?? 'n/a')}</td><td class="muted">${esc(x.threshold)}</td><td class="src">${esc(x.source)}</td></tr>`).join('')}
+        </table>
+        <div class="muted" style="margin-top:8px;font-size:12px">Fair value = amount × median USD price of the sold token ÷ median USD price of the bought token. Each median uses up to three CoinGecko sources: onchain token price, aggregated market price and the main pool price. ${esc(r.attribution)}.</div>
+      </div>${apiBox(r.apiCalls)}`;
+  } catch (err) { $('#r-check').innerHTML = `<div class="card BLOCK">Error: ${esc(err.message)}</div>`; }
+};
+
+$('#connect').onclick = async () => {
+  const p = window.phantom?.solana || window.solflare || window.backpack || window.solana;
+  if (!p) { alert('No Solana wallet extension found. Paste an address instead.'); return; }
+  try { const r = await p.connect(); const pk = (r?.publicKey || p.publicKey).toString(); $('#f-audit').wallet.value = pk; $('#connect').textContent = pk.slice(0, 4) + '…' + pk.slice(-4); }
+  catch (e) { alert('Wallet connection cancelled'); }
+};
+
+$('#f-audit').onsubmit = async (e) => {
+  e.preventDefault();
+  const q = new URLSearchParams(new FormData(e.target));
+  $('#r-audit').innerHTML = '<div class="card spinner">Reading the wallet\'s swaps from Solana and the matching CoinGecko minute candles… (up to a minute on the keyless API)</div>';
+  try {
+    const r = await (await fetch(API + '/api/audit?' + q)).json();
+    if (r.error) throw new Error(r.error);
+    const s = r.summary;
+    $('#r-audit').innerHTML = `
+      <div class="card">
+        <div class="grid">
+          <div class="kpi"><span>Hidden cost (high-confidence fills)</span><b class="${s.hiddenCostUsd > 0 ? 'BLOCK' : 'PASS'}">$${n(s.hiddenCostUsd, 2)}</b><span>band $${n(s.hiddenCostBandUsd[0], 2)} … $${n(s.hiddenCostBandUsd[1], 2)}</span></div>
+          <div class="kpi"><span>Cost per $ traded</span><b>${n(s.hiddenCostBps, 1)} bps</b></div>
+          <div class="kpi"><span>Volume audited</span><b>$${n(s.volumeUsd, 2)}</b><span>${s.swapsPriced} of ${s.swapsFound} swaps</span></div>
+          <div class="kpi"><span>Network fees</span><b>$${n(s.networkFeesUsd, 4)}</b></div>
+        </div>
+        <table><tr><th>Time (UTC)</th><th>Sold</th><th>Bought</th><th class="num">Cost</th><th class="num">Band (bps)</th><th>Tx</th></tr>
+        ${r.swaps.map(x => `<tr><td>${esc(x.time.slice(0, 16).replace('T', ' '))}</td><td>${n(x.sold.amount)} ${esc(x.sold.symbol)}</td><td>${n(x.bought.amount)} ${esc(x.bought.symbol)}</td>
+          <td class="num">${x.cost ? `<b class="${x.confidence?.level === 'low' ? 'muted' : x.cost.costBps > 0 ? 'BLOCK' : 'PASS'}">${x.cost.costBps.toFixed(1)} bps</b><br><span class="muted">${x.cost.costUsd < 0 ? '−' : ''}$${Math.abs(x.cost.costUsd).toFixed(2)}</span>` : 'unpriced'}${x.confidence?.level === 'low' ? `<div class="WARN" style="font-size:12px">low confidence: ${esc(x.confidence.reasons.join('; '))}</div>` : ''}</td>
+          <td class="num muted">${x.cost ? x.cost.bandBps.map(v => v.toFixed(0)).join(' … ') : ''}</td>
+          <td><a href="https://solscan.io/tx/${esc(x.signature)}" target="_blank" rel="noopener">${esc(x.signature.slice(0, 8))}…</a></td></tr>`).join('')}
+        </table>
+        <div class="muted" style="margin-top:8px;font-size:12px">Cost = value given − value received, both at the CoinGecko 1-minute candle mid ((high+low)/2) of each token's main pool, in the minute of the block. The band uses candle highs and lows. Fills with stale or wide candles are shown but kept out of the totals. ${esc(r.attribution)}.</div>
+      </div>${apiBox(r.apiCalls)}`;
+  } catch (err) { $('#r-audit').innerHTML = `<div class="card BLOCK">Error: ${esc(err.message)}</div>`; }
+};
+
+// Shareable links: ?in=SOL&out=USDC&amount=10  or  ?tab=audit&wallet=<address>&max=6  (&showapi=1)
+(() => {
+  const u = new URLSearchParams(location.search);
+  if (u.get('showapi') === '1') $('#showapi').checked = true;
+  if (u.get('tab') === 'audit') {
+    tab('audit');
+    if (u.get('wallet')) { const f = $('#f-audit'); f.wallet.value = u.get('wallet'); if (u.get('max')) f.max.value = u.get('max'); f.requestSubmit(); }
+  } else if (u.get('in') && u.get('out') && u.get('amount')) {
+    const f = $('#f-check'); f.in.value = u.get('in'); f.out.value = u.get('out'); f.amount.value = u.get('amount');
+    if (u.get('slippageBps')) f.slippageBps.value = u.get('slippageBps');
+    f.requestSubmit();
+  }
+})();
+</script>
+</body>
+</html>

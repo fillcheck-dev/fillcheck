@@ -1,0 +1,22 @@
+{
+  "name": "fillcheck",
+  "version": "0.1.0",
+  "description": "Pre-trade guard and post-trade execution audit for Solana swaps, powered by CoinGecko API",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "fillcheck": "bin/fillcheck.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "start": "node bin/fillcheck.mjs serve",
+    "check": "node bin/fillcheck.mjs check",
+    "audit": "node bin/fillcheck.mjs audit",
+    "demo": "bash demo.sh",
+    "deploy": "cd worker && npx wrangler deploy"
+  },
+  "author": "fillcheck-dev"
+}
